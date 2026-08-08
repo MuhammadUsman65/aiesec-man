@@ -156,4 +156,7 @@ __pycache__/
 # production
 /build
 
+# Vector store data
+data/
+
 
