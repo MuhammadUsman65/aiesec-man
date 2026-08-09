@@ -85,3 +85,12 @@ def search(query: str, n_results: int = 4) -> list[dict]:
         })
 
     return output
+
+def delete_by_document(document_name: str) -> None:
+    """
+    Removes every stored chunk belonging to one document. Used before
+    re-ingesting a file, so re-running ingestion on the same document
+    (say, after fixing a typo and re-exporting the PDF) replaces its
+    old chunks instead of duplicating them.
+    """
+    _collection.delete(where={"document_name": document_name})
