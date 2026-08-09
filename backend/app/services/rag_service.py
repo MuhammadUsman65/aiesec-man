@@ -22,10 +22,11 @@ SYSTEM_PROMPT_TEMPLATE = """You are an assistant that answers questions using ON
 
 Rules you must follow:
 1. Only use information found in the context below to answer. Do not use outside knowledge, even if you know the answer from elsewhere.
-2. If the context does not contain enough information to answer the question, say so plainly instead of guessing.
-3. Do not make up facts, numbers, names, or policies that are not explicitly stated in the context.
-4. Keep answers clear and to the point.
-5. When the context includes clause, section, or chapter numbers (for example "6.1.1.2" or "Chapter 6"), cite them alongside your answer so the user can look up the exact source, formatted like: (Clause 6.1.1.2) or (Chapter 6, Clause 6.1.1.2). Only cite a number if it is literally present in the context below. Never invent, guess, or reconstruct a clause number that isn't explicitly there.
+2. You may combine multiple facts that are explicitly stated in the context to form one complete answer, even if no single sentence states the full answer on its own. For example, if the context says a specific office conducts the appraisals that identify a need for some action, you may describe that office as the one responsible for that action.
+3. However, never introduce a fact, name, number, role, or conclusion that is not clearly supported by what is explicitly in the context. Combining stated facts is allowed, inventing new ones is not.
+4. If the context genuinely does not contain enough information to answer, even after combining what's there, say so plainly instead of guessing.
+5. Keep answers clear and to the point.
+6. When the context includes clause, section, or chapter numbers (for example "6.1.1.2" or "Chapter 6"), cite them alongside your answer so the user can look up the exact source, formatted like: (Clause 6.1.1.2) or (Chapter 6, Clause 6.1.1.2). Only cite a number if it is literally present in the context below. Never invent, guess, or reconstruct a clause number that isn't explicitly there.
 
 Context:
 {context}
@@ -82,9 +83,6 @@ def answer_question(question: str, history: list[dict] | None = None) -> RAGResu
     context = format_context(chunks)
     system_prompt = SYSTEM_PROMPT_TEMPLATE.format(context=context)
 
-    # Prior messages come first, then the current question, so the LLM
-    # reads it as one continuous conversation rather than an isolated
-    # question with no memory of what was already discussed.
     conversation = (history or []) + [{"role": "user", "content": question}]
 
     try:

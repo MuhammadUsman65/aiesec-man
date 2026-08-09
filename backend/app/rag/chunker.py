@@ -1,19 +1,26 @@
 """
-Splits raw document text into smaller, overlapping chunks.
+Splits raw document text into smaller, overlapping chunks, only ever
+cutting between words, never in the middle of one.
 
 Why we chunk at all: LLMs and embedding models work best with focused,
-bite sized pieces of text rather than one giant document. If we embedded
-an entire multi page document as a single vector, that vector would
-represent a blurry average of everything in it, and retrieval would be
-far less accurate. Small chunks mean each vector represents one specific
-idea, so when a user asks a specific question, we can find the specific
-chunk that actually answers it.
+bite sized pieces of text rather than one giant document. Small chunks
+mean each vector represents one specific idea, so when a user asks a
+specific question, we can find the specific chunk that actually
+answers it.
 
-Why overlap: if chunks were cut with zero overlap, an important sentence
-could land right on a boundary and get split in half, losing meaning in
-both halves. A small overlap, a sentence or two repeated between
-consecutive chunks, makes sure ideas near a boundary stay intact in at
-least one chunk.
+Why word boundaries matter: an earlier version of this function split
+by raw character count, which occasionally cut a word in half (e.g.
+"shall" becoming just "s"). That's not just messy to read, it actively
+damages answer quality, a clause number or key word getting sliced
+mid-word means the LLM is working with corrupted information. This
+version walks word by word instead, so a cut only ever happens at a
+space.
+
+Why overlap: if chunks had zero overlap, an idea sitting right at a
+boundary could end up split across two chunks with neither one
+containing the full thought. A small overlap, a handful of words
+repeated at the start of the next chunk, keeps ideas near a boundary
+intact in at least one chunk.
 """
 
 
@@ -25,33 +32,51 @@ def chunk_text(
     """
     Splits `text` into a list of overlapping chunks.
 
-    chunk_size: target number of characters per chunk.
-    chunk_overlap: how many characters from the end of one chunk are
-                   repeated at the start of the next.
-
-    This is a simple character based splitter. It can still cut a word
-    in half sometimes, but it's predictable, fast, and good enough to
-    start with. We can upgrade to a smarter, sentence aware splitter
-    later if retrieval quality needs it.
+    chunk_size: target number of characters per chunk (actual chunks
+                may land slightly under this, since we stop adding
+                words once the next one would push past the limit).
+    chunk_overlap: roughly how many characters from the end of one
+                   chunk get repeated at the start of the next,
+                   measured in whole words, never a partial one.
     """
-    if chunk_overlap >= chunk_size:
-        raise ValueError("chunk_overlap must be smaller than chunk_size")
-
-    # Collapse extra whitespace so chunk boundaries aren't wasted on blank lines
-    text = " ".join(text.split())
+    text = " ".join(text.split())  # collapse extra whitespace first
+    if not text:
+        return []
 
     if len(text) <= chunk_size:
-        return [text] if text else []
+        return [text]
 
+    words = text.split(" ")
     chunks = []
-    start = 0
+    current_words = []
+    current_len = 0
 
-    while start < len(text):
-        end = start + chunk_size
-        chunks.append(text[start:end])
+    for word in words:
+        # +1 accounts for the space that will sit between this word
+        # and the one before it
+        added_len = len(word) + (1 if current_words else 0)
 
-        # Move the window forward, but step back by chunk_overlap so the
-        # next chunk repeats a bit of the previous one
-        start = end - chunk_overlap
+        if current_len + added_len > chunk_size and current_words:
+            chunks.append(" ".join(current_words))
+
+            # Build the overlap: carry the last few whole words from
+            # this chunk forward, so the next chunk doesn't start from
+            # a completely blank slate.
+            overlap_words = []
+            overlap_len = 0
+            for w in reversed(current_words):
+                overlap_len += len(w) + 1
+                if overlap_len > chunk_overlap:
+                    break
+                overlap_words.insert(0, w)
+
+            current_words = overlap_words
+            current_len = sum(len(w) + 1 for w in current_words)
+
+        current_words.append(word)
+        current_len += added_len
+
+    if current_words:
+        chunks.append(" ".join(current_words))
 
     return chunks
